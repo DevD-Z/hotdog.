@@ -189,19 +189,20 @@ cat > "$LAUNCHER" <<LAUNCHER_EOF
 #!$PREFIX/bin/bash
 export PREFIX="\${PREFIX:-$PREFIX}"
 export HOME="\${HOME:-$HOME}"
-export PATH="\$PREFIX/bin:/system/bin:/system/xbin:/vendor/bin:\$PATH"
+export PATH="\$PREFIX/bin:/system/bin:/system/xbin:/vendor/bin:/sbin:/debug_ramdisk:\$PATH"
 export LD_LIBRARY_PATH="\$PREFIX/lib:\${LD_LIBRARY_PATH:-}"
 export TMPDIR="\$PREFIX/tmp"
 export TERM="\${TERM:-xterm-256color}"
+mkdir -p "\$TMPDIR" 2>/dev/null || true
 
 # ยกระดับสิทธิ์เป็น root (su) อัตโนมัติเพื่อให้เข้าถึง /data/data/<package> ได้
 if [ "\$(id -u)" != "0" ] && [ "\${HOTDOG_NO_SU:-0}" != "1" ] && command -v su >/dev/null 2>&1; then
-    if su -c true >/dev/null 2>&1; then
+    if su -c true </dev/null >/dev/null 2>&1; then
         QUOTED_ARGS=""
         if [ "\$#" -gt 0 ]; then
             printf -v QUOTED_ARGS ' %q' "\$@"
         fi
-        exec su -c "export PREFIX='\$PREFIX' HOME='\$HOME' PATH='\$PREFIX/bin:/system/bin:/system/xbin:/vendor/bin' LD_LIBRARY_PATH='\$PREFIX/lib' TMPDIR='\$PREFIX/tmp' TERM='\$TERM'; exec '\$PREFIX/bin/bash' '$LAUNCHER'\$QUOTED_ARGS"
+        exec su -c "export PREFIX='\$PREFIX' HOME='\$HOME' PATH='\$PREFIX/bin:/system/bin:/system/xbin:/vendor/bin:/sbin:/debug_ramdisk' LD_LIBRARY_PATH='\$PREFIX/lib' TMPDIR='\$PREFIX/tmp' TERM='\$TERM'; exec '\$PREFIX/bin/bash' '$LAUNCHER'\$QUOTED_ARGS"
     else
         echo -e "\033[1;33m[!] ขอสิทธิ์ Root (su) ไม่สำเร็จ — เปิดแบบสิทธิ์ปกติ\033[0m" >&2
         export HOTDOG_NO_SU=1
