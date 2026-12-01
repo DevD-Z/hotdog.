@@ -4,16 +4,19 @@
 #  ใช้งาน:
 #    bash setup.sh                 # ติดตั้ง + เปิดโปรแกรมทันที
 #    bash setup.sh --no-run        # ติดตั้งอย่างเดียว
+#    bash setup.sh --with-apk      # ติดตั้ง + ไอคอน Hotdog Rejoin (ต้องมี root)
 #    curl -fsSL <URL>/setup.sh | bash
 # ============================================================
 set -euo pipefail
 
 # >>> แก้ลิงก์นี้เป็น URL ตรงของไฟล์ main (Raw GitHub / CDN ของคุณ)
 MAIN_URL="${MAIN_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/main}"
+APK_URL="${APK_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/HotdogLauncher.apk}"
 
 INSTALL_DIR="${INSTALL_DIR:-$HOME/hotdog}"
 BIN_PATH="$INSTALL_DIR/main"
 RUN_AFTER=1
+INSTALL_APK=0
 
 C_RESET=$'\033[0m'
 C_INFO=$'\033[1;36m'
@@ -29,11 +32,13 @@ err()  { echo -e "${C_ERR}[-] $*${C_RESET}" >&2; }
 for arg in "$@"; do
     case "$arg" in
         --no-run) RUN_AFTER=0 ;;
+        --with-apk) INSTALL_APK=1 ;;
         --url=*)  MAIN_URL="${arg#*=}" ;;
         -h|--help)
-            echo "วิธีใช้: bash setup.sh [--no-run] [--url=URL]"
-            echo "  --no-run    ติดตั้งอย่างเดียว ไม่เปิดโปรแกรม"
-            echo "  --url=URL   ระบุ URL ของไฟล์ main แทนค่าที่ตั้งไว้ในไฟล์"
+            echo "วิธีใช้: bash setup.sh [--no-run] [--with-apk] [--url=URL]"
+            echo "  --no-run     ติดตั้งอย่างเดียว ไม่เปิดโปรแกรม"
+            echo "  --with-apk   ติดตั้งไอคอน Hotdog Rejoin (ต้องมี root)"
+            echo "  --url=URL    ระบุ URL ของไฟล์ main แทนค่าที่ตั้งไว้ในไฟล์"
             exit 0
             ;;
         *) err "ไม่รู้จักตัวเลือก: $arg"; exit 1 ;;
@@ -151,13 +156,67 @@ ok "ติดตั้งไฟล์หลักสำเร็จ"
 
 # ---------- สร้างคำสั่งลัด hotdog ----------
 mkdir -p "$PREFIX/bin"
-cat > "$LAUNCHER" <<'LAUNCHER_EOF'
-#!/usr/bin/env bash
-cd "$HOME/hotdog" || exit 1
-exec ./main "$@"
+cat > "$LAUNCHER" <<LAUNCHER_EOF
+#!$PREFIX/bin/bash
+export PREFIX="\${PREFIX:-$PREFIX}"
+export HOME="\${HOME:-$HOME}"
+export PATH="\$PREFIX/bin:\$PATH"
+export LD_LIBRARY_PATH="\$PREFIX/lib:\${LD_LIBRARY_PATH:-}"
+export TMPDIR="\$PREFIX/tmp"
+cd "\$HOME/hotdog" || exit 1
+exec ./main "\$@"
 LAUNCHER_EOF
 chmod 755 "$LAUNCHER"
 ok "สร้างคำสั่งลัด: hotdog"
+
+# ---------- อนุญาตให้ APK launcher สั่งรันคำสั่งใน Termux ----------
+TERMUX_PROPS="$HOME/.termux/termux.properties"
+mkdir -p "$HOME/.termux"
+if ! grep -qE '^[[:space:]]*allow-external-apps[[:space:]]*=' "$TERMUX_PROPS" 2>/dev/null; then
+    echo 'allow-external-apps = true' >> "$TERMUX_PROPS"
+    ok "เปิด allow-external-apps สำหรับ APK launcher"
+fi
+if command -v termux-reload-settings >/dev/null 2>&1; then
+    termux-reload-settings >/dev/null 2>&1 || true
+fi
+
+# ---------- ติดตั้ง APK launcher (ตัวเลือก --with-apk) ----------
+if [ "$INSTALL_APK" -eq 1 ]; then
+    APK_FILE="$TMPDIR/HotdogLauncher.apk"
+    info "กำลังดาวน์โหลด HotdogLauncher.apk..."
+    if curl -fL --retry 2 -sS -o "$APK_FILE" "$APK_URL"; then
+        ok "ดาวน์โหลด APK สำเร็จ ($(wc -c < "$APK_FILE" | tr -d ' ') bytes)"
+        if [ "$(id -u)" = "0" ]; then
+            if pm install -r "$APK_FILE" >/dev/null 2>&1; then
+                ok "ติดตั้งไอคอน Hotdog Rejoin สำเร็จ"
+                pm grant com.hotdog.rejoin com.termux.permission.RUN_COMMAND >/dev/null 2>&1 || true
+                rm -f "$APK_FILE"
+            else
+                warn "ติดตั้ง APK ไม่สำเร็จ (อาจถูก Play Protect บล็อก) — ไฟล์อยู่ที่ $APK_FILE"
+            fi
+        elif command -v su >/dev/null 2>&1; then
+            if su -c "pm install -r '$APK_FILE'" >/dev/null 2>&1; then
+                ok "ติดตั้งไอคอน Hotdog Rejoin สำเร็จ"
+                su -c "pm grant com.hotdog.rejoin com.termux.permission.RUN_COMMAND" >/dev/null 2>&1 || true
+                rm -f "$APK_FILE"
+            else
+                warn "ติดตั้ง APK ไม่สำเร็จ (root ถูกปฏิเสธ) — ไฟล์อยู่ที่ $APK_FILE"
+            fi
+        else
+            SHARED="/sdcard/Download"
+            if [ -d "$HOME/storage/downloads" ]; then
+                SHARED="$HOME/storage/downloads"
+            fi
+            if cp "$APK_FILE" "$SHARED/HotdogLauncher.apk" 2>/dev/null; then
+                warn "ไม่พบ root — เปิดตัวจัดการไฟล์แล้วติดตั้ง: $SHARED/HotdogLauncher.apk"
+            else
+                warn "ไม่พบ root — ไฟล์ APK อยู่ที่: $APK_FILE"
+            fi
+        fi
+    else
+        warn "ดาวน์โหลด APK ไม่สำเร็จ (ตรวจสอบ APK_URL)"
+    fi
+fi
 
 echo
 ok "ติดตั้งเสร็จสมบูรณ์!"
