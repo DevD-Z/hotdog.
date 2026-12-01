@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# ============================================================
-#  Hotdog Rejoin Tool - Termux Installer
-#  ใช้งาน:
-#    bash setup.sh                 # ติดตั้ง + เปิดโปรแกรมทันที
-#    bash setup.sh --no-run        # ติดตั้งอย่างเดียว
-#    bash setup.sh --with-apk      # ติดตั้ง + ไอคอน Hotdog Rejoin (ต้องมี root)
-#    curl -fsSL <URL>/setup.sh | bash
-# ============================================================
 set -euo pipefail
 
-# >>> แก้ลิงก์นี้เป็น URL ตรงของไฟล์ main (Raw GitHub / CDN ของคุณ)
 MAIN_URL="${MAIN_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/main}"
 APK_URL="${APK_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/HotdogLauncher.apk}"
 
@@ -45,21 +36,21 @@ for arg in "$@"; do
     esac
 done
 
-# ---------- ตรวจสอบว่าเป็น Termux ----------
+
 if [ -z "${PREFIX:-}" ] || [ ! -d "${PREFIX:-/nonexistent}" ]; then
     err "กรุณารันคำสั่งนี้ในแอป Termux เท่านั้น"
     exit 1
 fi
 LAUNCHER="$PREFIX/bin/hotdog"
 
-# ---------- ตรวจสอบสถาปัตยกรรม ----------
+
 ARCH="$(uname -m)"
 case "$ARCH" in
     aarch64|arm64) ok "สถาปัตยกรรม: $ARCH (รองรับ)" ;;
     *) err "ไม่รองรับสถาปัตยกรรมนี้: $ARCH (ต้องเป็น aarch64/arm64)"; exit 1 ;;
 esac
 
-# ---------- หาไฟล์ main ----------
+
 SCRIPT_DIR=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]:-}" ]; then
     SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
@@ -94,7 +85,7 @@ find_main() {
 
 SRC="$(find_main || true)"
 
-# ถ้ายังไม่พบ ลองขอสิทธิ์ Storage แล้วค้นอีกรอบ
+
 if [ -z "$SRC" ] && [ ! -d "$HOME/storage" ] && command -v termux-setup-storage >/dev/null 2>&1; then
     info "กำลังขอสิทธิ์เข้าถึง Storage... (กด Allow บนหน้าจอ)"
     termux-setup-storage || true
@@ -102,7 +93,7 @@ if [ -z "$SRC" ] && [ ! -d "$HOME/storage" ] && command -v termux-setup-storage 
     SRC="$(find_main || true)"
 fi
 
-# ---------- ดาวน์โหลดถ้าไม่มีไฟล์ในเครื่อง ----------
+
 CLEANUP=""
 if [ -z "$SRC" ]; then
     if [[ "$MAIN_URL" == *"YOUR_GITHUB_USER"* ]]; then
@@ -129,7 +120,7 @@ if [ -z "$SRC" ]; then
     CLEANUP="1"
 fi
 
-# ---------- ตรวจสอบไฟล์ ----------
+
 SIZE="$(wc -c < "$SRC" | tr -d ' ')"
 MAGIC="$(head -c 4 "$SRC" | od -An -tx1 | tr -d ' \n')"
 if [ "$MAGIC" != "7f454c46" ]; then
@@ -144,7 +135,6 @@ if [ "$SIZE" -lt 1000000 ]; then
 fi
 ok "ตรวจสอบไฟล์ main ผ่าน ($SIZE bytes)"
 
-# ---------- ติดตั้ง ----------
 mkdir -p "$INSTALL_DIR"
 if [ "$SRC" != "$BIN_PATH" ]; then
     info "กำลังติดตั้งไปที่ $INSTALL_DIR ..."
@@ -154,7 +144,7 @@ chmod 755 "$BIN_PATH"
 if [ -n "$CLEANUP" ]; then rm -f "$SRC"; fi
 ok "ติดตั้งไฟล์หลักสำเร็จ"
 
-# ---------- สร้างคำสั่งลัด hotdog ----------
+
 mkdir -p "$PREFIX/bin"
 cat > "$LAUNCHER" <<LAUNCHER_EOF
 #!$PREFIX/bin/bash
@@ -169,7 +159,6 @@ LAUNCHER_EOF
 chmod 755 "$LAUNCHER"
 ok "สร้างคำสั่งลัด: hotdog"
 
-# ---------- อนุญาตให้ APK launcher สั่งรันคำสั่งใน Termux ----------
 TERMUX_PROPS="$HOME/.termux/termux.properties"
 mkdir -p "$HOME/.termux"
 if ! grep -qE '^[[:space:]]*allow-external-apps[[:space:]]*=' "$TERMUX_PROPS" 2>/dev/null; then
@@ -180,7 +169,7 @@ if command -v termux-reload-settings >/dev/null 2>&1; then
     termux-reload-settings >/dev/null 2>&1 || true
 fi
 
-# ---------- ติดตั้ง APK launcher (ตัวเลือก --with-apk) ----------
+
 if [ "$INSTALL_APK" -eq 1 ]; then
     APK_FILE="$TMPDIR/HotdogLauncher.apk"
     info "กำลังดาวน์โหลด HotdogLauncher.apk..."
@@ -223,7 +212,6 @@ ok "ติดตั้งเสร็จสมบูรณ์!"
 echo -e "    เปิดโปรแกรมครั้งต่อไปด้วยคำสั่ง: ${C_INFO}hotdog${C_RESET}"
 echo
 
-# ---------- เปิดโปรแกรม ----------
 if [ "$RUN_AFTER" -eq 1 ]; then
     cd "$INSTALL_DIR"
     exec ./main
