@@ -165,6 +165,24 @@ chmod 755 "$BIN_PATH"
 if [ -n "$CLEANUP" ]; then rm -f "$SRC"; fi
 ok "ติดตั้งไฟล์หลักสำเร็จ"
 
+# ---------- เตรียมสิทธิ์ Storage และโฟลเดอร์ Download ----------
+grant_termux_storage_root() {
+    if [ "$(id -u)" = "0" ]; then
+        pm grant com.termux android.permission.READ_EXTERNAL_STORAGE >/dev/null 2>&1 || true
+        pm grant com.termux android.permission.WRITE_EXTERNAL_STORAGE >/dev/null 2>&1 || true
+        appops set com.termux MANAGE_EXTERNAL_STORAGE allow >/dev/null 2>&1 || true
+    elif command -v su >/dev/null 2>&1; then
+        su -c "pm grant com.termux android.permission.READ_EXTERNAL_STORAGE; pm grant com.termux android.permission.WRITE_EXTERNAL_STORAGE; appops set com.termux MANAGE_EXTERNAL_STORAGE allow" >/dev/null 2>&1 || true
+    fi
+}
+
+grant_termux_storage_root
+if [ ! -d "$HOME/storage/downloads" ] && command -v termux-setup-storage >/dev/null 2>&1; then
+    info "กำลังตั้งค่าสิทธิ์ Storage (/storage/downloads)..."
+    termux-setup-storage </dev/null >/dev/null 2>&1 || true
+    sleep 1
+fi
+
 # ---------- สร้างคำสั่งลัด hotdog ----------
 mkdir -p "$PREFIX/bin"
 cat > "$LAUNCHER" <<LAUNCHER_EOF
@@ -174,11 +192,51 @@ export HOME="\${HOME:-$HOME}"
 export PATH="\$PREFIX/bin:\$PATH"
 export LD_LIBRARY_PATH="\$PREFIX/lib:\${LD_LIBRARY_PATH:-}"
 export TMPDIR="\$PREFIX/tmp"
-cd "\$HOME/hotdog" || exit 1
-exec ./main "\$@"
+
+WORKDIR=""
+for d in "\$HOME/storage/downloads" "/storage/emulated/0/Download" "/sdcard/Download"; do
+    if [ -d "\$d" ] && [ -w "\$d" ]; then
+        WORKDIR="\$d"
+        break
+    fi
+done
+
+if [ -z "\$WORKDIR" ]; then
+    if command -v termux-setup-storage >/dev/null 2>&1; then
+        termux-setup-storage </dev/null >/dev/null 2>&1 || true
+        sleep 2
+    fi
+    for d in "\$HOME/storage/downloads" "/storage/emulated/0/Download" "/sdcard/Download"; do
+        if [ -d "\$d" ] && [ -w "\$d" ]; then
+            WORKDIR="\$d"
+            break
+        fi
+    done
+fi
+
+if [ -z "\$WORKDIR" ]; then
+    echo -e "\033[1;33m[!] ยังไม่มีสิทธิ์เขียนโฟลเดอร์ Download — กรุณากด Allow Storage แล้วเปิดใหม่\033[0m" >&2
+    WORKDIR="$INSTALL_DIR"
+else
+    for f in .key_auth_key license_key.json Config.json Account.txt VipServer_Link.txt BlockedAccounts.json cookie.txt; do
+        if [ -f "$INSTALL_DIR/\$f" ] && [ ! -e "\$WORKDIR/\$f" ]; then
+            mv "$INSTALL_DIR/\$f" "\$WORKDIR/\$f" 2>/dev/null || cp -f "$INSTALL_DIR/\$f" "\$WORKDIR/\$f" 2>/dev/null || true
+        fi
+    done
+    for f in "$INSTALL_DIR/"*.lua; do
+        [ -e "\$f" ] || continue
+        b="\$(basename "\$f")"
+        if [ ! -e "\$WORKDIR/\$b" ]; then
+            mv "\$f" "\$WORKDIR/\$b" 2>/dev/null || cp -f "\$f" "\$WORKDIR/\$b" 2>/dev/null || true
+        fi
+    done
+fi
+
+cd "\$WORKDIR" || exit 1
+exec "$BIN_PATH" "\$@"
 LAUNCHER_EOF
 chmod 755 "$LAUNCHER"
-ok "สร้างคำสั่งลัด: hotdog"
+ok "สร้างคำสั่งลัด: hotdog (ทำงานในโฟลเดอร์ Download)"
 
 # ---------- อนุญาตให้ APK launcher สั่งรันคำสั่งใน Termux ----------
 TERMUX_PROPS="$HOME/.termux/termux.properties"
@@ -236,6 +294,9 @@ echo
 
 # ---------- เปิดโปรแกรม ----------
 if [ "$RUN_AFTER" -eq 1 ]; then
-    cd "$INSTALL_DIR"
-    exec ./main
+    if [ ! -t 0 ] && [ -t 1 ] && [ -r /dev/tty ]; then
+        exec "$LAUNCHER" </dev/tty
+    else
+        exec "$LAUNCHER"
+    fi
 fi
