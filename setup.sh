@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
+# ============================================================
+#  Hotdog Rejoin Tool - Termux Installer
+#  ใช้งาน:
+#    bash setup.sh                 # ติดตั้ง + เปิดโปรแกรมทันที
+#    bash setup.sh --no-run        # ติดตั้งอย่างเดียว
+#    bash setup.sh --with-apk      # ติดตั้ง + ไอคอน Hotdog Rejoin (ต้องมี root)
+#    curl -fsSL <URL>/setup.sh | bash
+# ============================================================
 set -euo pipefail
 
+# >>> แก้ลิงก์นี้เป็น URL ตรงของไฟล์ main (Raw GitHub / CDN ของคุณ)
 MAIN_URL="${MAIN_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/main}"
 APK_URL="${APK_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/HotdogLauncher.apk}"
 
@@ -36,45 +45,46 @@ for arg in "$@"; do
     esac
 done
 
-
+# ---------- ตรวจสอบว่าเป็น Termux ----------
 if [ -z "${PREFIX:-}" ] || [ ! -d "${PREFIX:-/nonexistent}" ]; then
     err "กรุณารันคำสั่งนี้ในแอป Termux เท่านั้น"
     exit 1
 fi
 LAUNCHER="$PREFIX/bin/hotdog"
 
-
+# ---------- ตรวจสอบสถาปัตยกรรม ----------
 ARCH="$(uname -m)"
 case "$ARCH" in
     aarch64|arm64) ok "สถาปัตยกรรม: $ARCH (รองรับ)" ;;
     *) err "ไม่รองรับสถาปัตยกรรมนี้: $ARCH (ต้องเป็น aarch64/arm64)"; exit 1 ;;
 esac
 
-
+# ---------- หาไฟล์ main ----------
 SCRIPT_DIR=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]:-}" ]; then
     SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 fi
 
-SEARCH_PATHS=()
+LOCAL_SEARCH_PATHS=()
 if [ -n "${MAIN_SRC:-}" ]; then
-    SEARCH_PATHS+=("$MAIN_SRC")
+    LOCAL_SEARCH_PATHS+=("$MAIN_SRC")
 fi
 if [ -n "$SCRIPT_DIR" ]; then
-    SEARCH_PATHS+=("$SCRIPT_DIR/main")
+    LOCAL_SEARCH_PATHS+=("$SCRIPT_DIR/main")
 fi
-SEARCH_PATHS+=(
+
+FALLBACK_SEARCH_PATHS=(
     "$HOME/main"
-    "$HOME/hotdog/main"
     "$HOME/storage/downloads/main"
     "/sdcard/Download/main"
     "/sdcard/Downloads/main"
     "/storage/emulated/0/Download/main"
+    "$HOME/hotdog/main"
 )
 
-find_main() {
+find_in_paths() {
     local p
-    for p in "${SEARCH_PATHS[@]}"; do
+    for p in "$@"; do
         if [ -f "$p" ]; then
             echo "$p"
             return 0
@@ -83,44 +93,54 @@ find_main() {
     return 1
 }
 
-SRC="$(find_main || true)"
+SRC="$(find_in_paths "${LOCAL_SEARCH_PATHS[@]}" || true)"
 
-
-if [ -z "$SRC" ] && [ ! -d "$HOME/storage" ] && command -v termux-setup-storage >/dev/null 2>&1; then
-    info "กำลังขอสิทธิ์เข้าถึง Storage... (กด Allow บนหน้าจอ)"
-    termux-setup-storage || true
-    sleep 2
-    SRC="$(find_main || true)"
-fi
-
-
+# ถ้าไม่ได้ระบุ MAIN_SRC / ไฟล์ข้าง setup.sh และตั้ง MAIN_URL จริงไว้ -> ดาวน์โหลดเวอร์ชันล่าสุดเสมอ
+# เพื่อไม่ให้หยิบ $HOME/hotdog/main เวอร์ชันเก่าที่ค้างอยู่มาใช้ซ้ำ
 CLEANUP=""
 if [ -z "$SRC" ]; then
-    if [[ "$MAIN_URL" == *"YOUR_GITHUB_USER"* ]]; then
-        err "ไม่พบไฟล์ main ในเครื่อง และยังไม่ได้ตั้งค่า MAIN_URL"
-        echo "    วิธีแก้: วางไฟล์ main ไว้โฟลเดอร์เดียวกับ setup.sh"
-        echo "    หรือวางที่ /sdcard/Download/main"
-        echo "    หรือแก้ตัวแปร MAIN_URL ใน setup.sh ให้เป็นลิงก์จริง"
-        exit 1
+    if [[ "$MAIN_URL" != *"YOUR_GITHUB_USER"* ]]; then
+        if ! command -v curl >/dev/null 2>&1; then
+            info "กำลังติดตั้ง curl..."
+            pkg update -y && pkg install -y curl
+        fi
+        info "กำลังดาวน์โหลด main..."
+        mkdir -p "$INSTALL_DIR"
+        if [ -t 2 ]; then
+            CURL_PROGRESS="--progress-bar"
+        else
+            CURL_PROGRESS="-sS"
+        fi
+        if curl -fL --retry 3 --connect-timeout 20 $CURL_PROGRESS \
+            -o "$INSTALL_DIR/main.part" "$MAIN_URL"; then
+            SRC="$INSTALL_DIR/main.part"
+            CLEANUP="1"
+        else
+            rm -f "$INSTALL_DIR/main.part"
+            warn "ดาวน์โหลดจาก MAIN_URL ไม่สำเร็จ กำลังค้นหาไฟล์ในเครื่อง..."
+        fi
     fi
-    if ! command -v curl >/dev/null 2>&1; then
-        info "กำลังติดตั้ง curl..."
-        pkg update -y && pkg install -y curl
-    fi
-    info "กำลังดาวน์โหลด main..."
-    mkdir -p "$INSTALL_DIR"
-    if [ -t 2 ]; then
-        CURL_PROGRESS="--progress-bar"
-    else
-        CURL_PROGRESS="-sS"
-    fi
-    curl -fL --retry 3 --connect-timeout 20 $CURL_PROGRESS \
-        -o "$INSTALL_DIR/main.part" "$MAIN_URL"
-    SRC="$INSTALL_DIR/main.part"
-    CLEANUP="1"
 fi
 
+if [ -z "$SRC" ]; then
+    SRC="$(find_in_paths "${FALLBACK_SEARCH_PATHS[@]}" || true)"
+    if [ -z "$SRC" ] && [ ! -d "$HOME/storage" ] && command -v termux-setup-storage >/dev/null 2>&1; then
+        info "กำลังขอสิทธิ์เข้าถึง Storage... (กด Allow บนหน้าจอ)"
+        termux-setup-storage || true
+        sleep 2
+        SRC="$(find_in_paths "${FALLBACK_SEARCH_PATHS[@]}" || true)"
+    fi
+fi
 
+if [ -z "$SRC" ]; then
+    err "ไม่พบไฟล์ main ในเครื่องและดาวน์โหลดไม่สำเร็จ"
+    echo "    วิธีแก้: วางไฟล์ main ไว้โฟลเดอร์เดียวกับ setup.sh"
+    echo "    หรือวางที่ /sdcard/Download/main"
+    echo "    หรือแก้ตัวแปร MAIN_URL ใน setup.sh ให้เป็นลิงก์จริง"
+    exit 1
+fi
+
+# ---------- ตรวจสอบไฟล์ ----------
 SIZE="$(wc -c < "$SRC" | tr -d ' ')"
 MAGIC="$(head -c 4 "$SRC" | od -An -tx1 | tr -d ' \n')"
 if [ "$MAGIC" != "7f454c46" ]; then
@@ -135,6 +155,7 @@ if [ "$SIZE" -lt 1000000 ]; then
 fi
 ok "ตรวจสอบไฟล์ main ผ่าน ($SIZE bytes)"
 
+# ---------- ติดตั้ง ----------
 mkdir -p "$INSTALL_DIR"
 if [ "$SRC" != "$BIN_PATH" ]; then
     info "กำลังติดตั้งไปที่ $INSTALL_DIR ..."
@@ -144,7 +165,7 @@ chmod 755 "$BIN_PATH"
 if [ -n "$CLEANUP" ]; then rm -f "$SRC"; fi
 ok "ติดตั้งไฟล์หลักสำเร็จ"
 
-
+# ---------- สร้างคำสั่งลัด hotdog ----------
 mkdir -p "$PREFIX/bin"
 cat > "$LAUNCHER" <<LAUNCHER_EOF
 #!$PREFIX/bin/bash
@@ -159,6 +180,7 @@ LAUNCHER_EOF
 chmod 755 "$LAUNCHER"
 ok "สร้างคำสั่งลัด: hotdog"
 
+# ---------- อนุญาตให้ APK launcher สั่งรันคำสั่งใน Termux ----------
 TERMUX_PROPS="$HOME/.termux/termux.properties"
 mkdir -p "$HOME/.termux"
 if ! grep -qE '^[[:space:]]*allow-external-apps[[:space:]]*=' "$TERMUX_PROPS" 2>/dev/null; then
@@ -169,7 +191,7 @@ if command -v termux-reload-settings >/dev/null 2>&1; then
     termux-reload-settings >/dev/null 2>&1 || true
 fi
 
-
+# ---------- ติดตั้ง APK launcher (ตัวเลือก --with-apk) ----------
 if [ "$INSTALL_APK" -eq 1 ]; then
     APK_FILE="$TMPDIR/HotdogLauncher.apk"
     info "กำลังดาวน์โหลด HotdogLauncher.apk..."
@@ -212,6 +234,7 @@ ok "ติดตั้งเสร็จสมบูรณ์!"
 echo -e "    เปิดโปรแกรมครั้งต่อไปด้วยคำสั่ง: ${C_INFO}hotdog${C_RESET}"
 echo
 
+# ---------- เปิดโปรแกรม ----------
 if [ "$RUN_AFTER" -eq 1 ]; then
     cd "$INSTALL_DIR"
     exec ./main
