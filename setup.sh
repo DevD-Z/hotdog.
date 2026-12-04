@@ -11,8 +11,7 @@ set -euo pipefail
 
 # >>> แก้ลิงก์นี้เป็น URL ตรงของไฟล์ main (Raw GitHub / CDN ของคุณ)
 MAIN_URL="${MAIN_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/main}"
-# Pin the launcher release so a stale branch/CDN cache cannot reinstall the old icon.
-APK_URL="${APK_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./9010287cf428e89c7484ba1e08178ba25f8e75c5/HotdogLauncher.apk}"
+APK_URL="${APK_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/HotdogLauncher.apk}"
 
 INSTALL_DIR="${INSTALL_DIR:-$HOME/hotdog}"
 BIN_PATH="$INSTALL_DIR/main"
@@ -269,7 +268,11 @@ fi
 if [ "$INSTALL_APK" -eq 1 ]; then
     APK_FILE="$TMPDIR/HotdogLauncher.apk"
     info "กำลังดาวน์โหลด HotdogLauncher.apk..."
-    if curl -fL --retry 2 -sS -o "$APK_FILE" "$APK_URL"; then
+    # Keep the public setup command stable while avoiding cached launcher releases.
+    APK_SEPARATOR="?"
+    if [[ "$APK_URL" == *"?"* ]]; then APK_SEPARATOR="&"; fi
+    APK_DOWNLOAD_URL="${APK_URL}${APK_SEPARATOR}hotdog_update=$(date +%s)-${RANDOM}"
+    if curl -fL --retry 2 -sS -H 'Cache-Control: no-cache' -o "$APK_FILE" "$APK_DOWNLOAD_URL"; then
         ok "ดาวน์โหลด APK สำเร็จ ($(wc -c < "$APK_FILE" | tr -d ' ') bytes)"
         if [ "$(id -u)" = "0" ]; then
             if pm install -r "$APK_FILE" >/dev/null 2>&1; then
