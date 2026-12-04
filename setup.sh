@@ -11,7 +11,8 @@ set -euo pipefail
 
 # >>> แก้ลิงก์นี้เป็น URL ตรงของไฟล์ main (Raw GitHub / CDN ของคุณ)
 MAIN_URL="${MAIN_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/main}"
-APK_URL="${APK_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./refs/heads/main/HotdogLauncher.apk}"
+# Pin the launcher release so a stale branch/CDN cache cannot reinstall the old icon.
+APK_URL="${APK_URL:-https://raw.githubusercontent.com/DevD-Z/hotdog./9010287cf428e89c7484ba1e08178ba25f8e75c5/HotdogLauncher.apk}"
 
 INSTALL_DIR="${INSTALL_DIR:-$HOME/hotdog}"
 BIN_PATH="$INSTALL_DIR/main"
@@ -272,7 +273,7 @@ if [ "$INSTALL_APK" -eq 1 ]; then
         ok "ดาวน์โหลด APK สำเร็จ ($(wc -c < "$APK_FILE" | tr -d ' ') bytes)"
         if [ "$(id -u)" = "0" ]; then
             if pm install -r "$APK_FILE" >/dev/null 2>&1; then
-                ok "ติดตั้งไอคอน Hotdog Rejoin สำเร็จ"
+                ok "ติดตั้ง hotdog. rejoin สำเร็จ"
                 pm grant com.hotdog.rejoin com.termux.permission.RUN_COMMAND >/dev/null 2>&1 || true
                 rm -f "$APK_FILE"
             else
@@ -280,7 +281,7 @@ if [ "$INSTALL_APK" -eq 1 ]; then
             fi
         elif command -v su >/dev/null 2>&1; then
             if su -c "pm install -r '$APK_FILE'" >/dev/null 2>&1; then
-                ok "ติดตั้งไอคอน Hotdog Rejoin สำเร็จ"
+                ok "ติดตั้ง hotdog. rejoin สำเร็จ"
                 su -c "pm grant com.hotdog.rejoin com.termux.permission.RUN_COMMAND" >/dev/null 2>&1 || true
                 rm -f "$APK_FILE"
             else
@@ -303,7 +304,7 @@ if [ "$INSTALL_APK" -eq 1 ]; then
 fi
 
 echo
-ok "ติดตั้งเสร็จสมบูรณ์!"
+ok "ตั้งค่าโปรแกรมเสร็จแล้ว (ผลติดตั้ง APK ดูข้อความด้านบน)"
 echo -e "    เปิดโปรแกรมครั้งต่อไปด้วยคำสั่ง: ${C_INFO}hotdog${C_RESET}"
 echo
 
