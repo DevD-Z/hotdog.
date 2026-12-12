@@ -101,8 +101,39 @@ fi
 chmod 755 "$STAGE/main"
 if command -v su >/dev/null 2>&1 && su -c "id -u" 2>/dev/null | grep -qx 0; then
     apk_size=$(wc -c < "$STAGE/HotdogControl.apk" | tr -d ' ')
-    if ! su -c "pm install -r -S $apk_size -" < "$STAGE/HotdogControl.apk"; then
-        echo "[-] ติดตั้ง HotdogControl.apk ไม่ผ่าน โปรดตรวจลายเซ็นและเวอร์ชัน" >&2
+    # Some ROMs parse a trailing "-" as an unknown option. With -S, omit it.
+    install_apk() {
+        local result rc=0
+        result=$(su -c "$1" < "$STAGE/HotdogControl.apk" 2>&1) || rc=$?
+        printf '%s\n' "$result"
+        if [ "$rc" -eq 0 ] && printf '%s\n' "$result" | grep -Eq '^Success[[:space:]]*$'; then
+            return 0
+        fi
+        # Retry only when the package manager rejected the input format.
+        case "$result" in
+            *"Unknown option"*|*"No package specified"*|*"No APK file"*|*"not supported for stdin"*|*"Missing APK"*) return 2 ;;
+            *) return 1 ;;
+        esac
+    }
+    install_rc=0
+    install_apk "pm install -r -S $apk_size" || install_rc=$?
+    if [ "$install_rc" -eq 2 ]; then
+        echo "[i] เครื่องนี้ไม่รับ APK ผ่านสตรีม กำลังลองติดตั้งจากไฟล์"
+        install_rc=0
+        install_apk '
+            set -e
+            dir=$(mktemp -d /data/local/tmp/hotdog.XXXXXXXX)
+            apk="$dir/HotdogControl.apk"
+            cleanup() { rm -f "$apk"; rmdir "$dir"; }
+            trap cleanup EXIT
+            cat > "$apk"
+            chmod 644 "$apk"
+            chmod 711 "$dir"
+            pm install -r "$apk"
+        ' || install_rc=$?
+    fi
+    if [ "$install_rc" -ne 0 ]; then
+        echo "[-] Android ไม่ยืนยันว่าติดตั้ง HotdogControl.apk สำเร็จ ดูข้อความด้านบน ยังไม่ได้เปลี่ยน main" >&2
         exit 1
     fi
     if ! su -c "pm grant com.hotdog.control com.termux.permission.RUN_COMMAND" >/dev/null 2>&1; then
