@@ -1,0 +1,10 @@
+{
+  "version": "2.1.8",
+  "version_code": 11,
+  "main_sha256": "33af6ff8290e641bc25bad00faaf786be87c79156bbe1e9082710a26432cc717",
+  "main_size": 32033608,
+  "apk_sha256": "fbfea274c7231b4aee8ef5975e52c6cdb63cb57d37d2bdc9eb8760d82c9b9f28",
+  "apk_size": 451658,
+  "updated_at": "2026-12-12T05:53:59Z",
+  "changelog": "รุ่นทดสอบ Virtual Display เพิ่มหน้า Sessions จอทดสอบ พรีวิวและการตรวจสิทธิ์ CPU/RAM ยังไม่ได้ยืนยันการเปิดเกมหลายจอบน Cloud Phone ใช้การลงชื่อเข้าใช้ในแอปตามปกติ"
+}
